@@ -7,8 +7,11 @@ from .utils import is_id, nested_dataclass, hydrate, api_error
 
 
 def datatype_query(
-    id=None, ids=None, name=None, search=None, skip=0, limit=100, auth=None
+    id=None, ids=None, name=None, search=None, skip=0, limit=100, auth=None,
+    tier=None, standard=None, apps_count=False,
 ) -> List["DataType"]:
+    """tier: default MDTAA governance tier (1-5); standard: e.g. "BIDS", "NWB", "MNE";
+    apps_count: ask warehouse for how many apps read and write each datatype (DataType.apps)."""
     query = {}
 
     if search:
@@ -23,18 +26,22 @@ def datatype_query(
             query["_id"] = {"$in": ids}
         if name:
             query["name"] = name
+    if tier is not None:
+        query["governance.tier"] = int(tier)
+    if standard:
+        query["standards.name"] = standard
+
+    params = {
+        "find": json.dumps(query),
+        "sort": "name",
+        "skip": skip,
+        "limit": limit,
+    }
+    if apps_count:
+        params["apps"] = "count"
 
     url = services["warehouse"] + "/datatype"
-    res = requests.get(
-        url,
-        params={
-            "find": json.dumps(query),
-            "sort": "name",
-            "skip": skip,
-            "limit": limit,
-        },
-        headers={**auth_header(auth)},
-    )
+    res = requests.get(url, params=params, headers={**auth_header(auth)})
 
     api_error(res)
 
@@ -91,6 +98,10 @@ class DataType:
     description: str
     files: List[DataTypeFile]
     validator: Optional[str]
+    # written by the datatype catalog; None until it has been for this datatype
+    standards: Optional[List[Dict]] = None  # [{name, relation}]: BIDS equivalent/partial, or a file format
+    governance: Optional[Dict] = None  # {tier, tier_label, tier_conditions, identifiability, metadata_check}
+    apps: Optional[Dict] = None  # {input, output}: only when queried with apps_count=True
 
     @overload
     @staticmethod
