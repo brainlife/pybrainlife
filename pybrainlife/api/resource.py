@@ -251,7 +251,9 @@ def resource_set_service(id, name: str, score: int = 10, auth=None) -> Resource:
 
     api_error(res)
 
-    return Resource.normalize(res.json())
+    # PUT returns only {_id, config}, not the full document — re-fetch to get
+    # the complete resource so the caller can inspect the updated services list.
+    return resource_fetch(id, auth=auth)
 
 
 def resource_delete(id, auth=None):
