@@ -247,7 +247,7 @@ def resource_set_service(id, name: str, score: int = 10, auth=None) -> Resource:
     new_config["services"] = service_list
 
     url = services["amaretti"] + "/resource/" + id
-    res = requests.put(url, json={"config": new_config}, headers={**auth_header(auth)})
+    res = requests.put(url, json={"_id": id, "config": new_config}, headers={**auth_header(auth)})
 
     api_error(res)
 
