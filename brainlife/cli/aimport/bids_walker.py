@@ -4,6 +4,11 @@ walk(root) -> {"participants": [...], "participants_json": {...} | None, "datase
 where item = {"dataset": {"datatype", "desc", "datatype_tags", "tags", "meta"},
               "files": {brainlife file name: full path}}.
 
+walk_derivatives(root, rules) maps a BIDS App's derivatives folder the same way, with rules written
+per App (a BIDS App's bidsapp.json "outputs"); its file paths are relative to root, because the
+data objects point into the folder instead of copying it. to_product(items) gives the
+product.json "derivatives_datasets" entries brainlife registers.
+
 Sidecar JSON is inherited down the tree (root, subject, session, then the file's own sidecar).
 Covered: anat (T1w, T2w, FLAIR, MP2RAGE), dwi, func (bold), fmap (fieldmap, phasediff,
 phase1/phase2, pepolar epi, b0 epi with bvec/bval), eeg and meg. Everything else in the folder
@@ -12,6 +17,7 @@ goes up as project files (see upload.project_files).
 
 import json
 import os
+import re
 
 STRUCTURAL = {"sub": "subject", "ses": "session"}
 
@@ -404,3 +410,59 @@ def walk(root):
             pass  # an unreadable participants.json is ignored; the table still goes up
     bids["datasets"] = Walker(root).walk()
     return bids
+
+
+def _fill(text, groups):
+    return text.format(**{k: v for k, v in groups.items() if v is not None})
+
+
+def walk_derivatives(root, rules):
+    """One item per file matching a rule's primary regex, with the rule's other files that exist.
+
+    rules: [{"datatype", "desc", "tags", "datatype_tags", "files": [{"id", "regex"}, {"id", "template"}, ...]}].
+    The primary regex is matched against the path relative to root and must capture "sub" (and may
+    capture "ses"); desc and the templates are filled from its named groups. Meta and tags carry the
+    primary file's BIDS entities, as walk() does for raw data.
+    """
+    root = os.path.abspath(root)
+    found = sorted(os.path.relpath(os.path.join(folder, name), root).replace(os.sep, "/")
+                   for folder, _, names in os.walk(root) for name in names)
+    items = []
+    for rule in rules:
+        primary, others = rule["files"][0], rule["files"][1:]
+        pattern = re.compile(primary["regex"])
+        if "sub" not in pattern.groupindex:
+            raise ValueError("%s: the primary regex must capture the subject as (?P<sub>...)" % rule["datatype"])
+        for rel in found:
+            m = pattern.match(rel)
+            if not m:
+                continue
+            groups = m.groupdict()
+            files = {primary["id"]: rel}
+            for f in others:
+                path = _fill(f["template"], groups)
+                if _exists(os.path.join(root, path)):
+                    files[f["id"]] = path
+            f = File(os.path.dirname(rel), os.path.basename(rel))
+            meta = f.meta()
+            meta["subject"] = groups["sub"]
+            if groups.get("ses"):
+                meta["session"] = groups["ses"]
+            tags = list(rule.get("tags", [])) + [t for t in f.tags() if t not in rule.get("tags", [])]
+            items.append({
+                "dataset": {"datatype": rule["datatype"], "desc": _fill(rule.get("desc", ""), groups),
+                            "datatype_tags": list(rule.get("datatype_tags", [])), "tags": tags, "meta": meta},
+                "files": files,
+            })
+    return items
+
+
+def to_product(items):
+    """walk_derivatives items as product.json "derivatives_datasets" entries."""
+    out = []
+    for item in items:
+        d = item["dataset"]
+        out.append({"datatype": d["datatype"], "desc": d["desc"], "datatype_tags": d["datatype_tags"],
+                    "tags": d["tags"], "meta": d["meta"],
+                    "files": [{"id": k, "path": v} for k, v in item["files"].items()]})
+    return out
