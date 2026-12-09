@@ -90,3 +90,31 @@ def test_to_product_gives_the_entries_brainlife_registers(tmp_path):
 
 def test_an_empty_folder_maps_nothing(tmp_path):
     assert walk_derivatives(str(tmp_path), [MRIQC, PREPROC_T1W]) == []
+
+
+FS_SUBJECT = {
+    "datatype": "freesurfer",
+    "desc": "FreeSurfer {dir}",
+    "files": [{"id": "output", "folder": True,
+               "regex": r"^sourcedata/freesurfer/(?P<dir>sub-(?P<sub>[A-Za-z0-9]+))$"}],
+}
+
+
+def test_primary_regex_can_match_a_folder(tmp_path):
+    root = touch(str(tmp_path), "sourcedata/freesurfer/sub-01/mri/aseg.mgz")
+    (item,) = walk_derivatives(root, [FS_SUBJECT])
+    assert item["files"] == {"output": "sourcedata/freesurfer/sub-01"}
+    assert item["dataset"]["meta"] == {"subject": "01"}
+    assert item["dataset"]["desc"] == "FreeSurfer sub-01"
+
+
+def test_fsaverage_folder_is_not_a_subject(tmp_path):
+    root = touch(str(tmp_path), "sourcedata/freesurfer/sub-01/mri/aseg.mgz",
+                 "sourcedata/freesurfer/fsaverage/surf/lh.white")
+    assert len(walk_derivatives(root, [FS_SUBJECT])) == 1
+
+
+def test_file_rules_do_not_match_folders(tmp_path):
+    root = touch(str(tmp_path), "sub-01/anat/x.nii.gz")
+    rule = {"datatype": "x", "files": [{"id": "a", "regex": r"^(?P<dir>sub-(?P<sub>[^/]+))(/anat)?$"}]}
+    assert walk_derivatives(root, [rule]) == []

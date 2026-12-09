@@ -423,17 +423,28 @@ def walk_derivatives(root, rules):
     The primary regex is matched against the path relative to root and must capture "sub" (and may
     capture "ses"); desc and the templates are filled from its named groups. Meta and tags carry the
     primary file's BIDS entities, as walk() does for raw data.
+
+    A primary entry with "folder": true is matched against folder paths instead (relative to root,
+    "/" separators, no trailing slash), so a whole folder, such as a FreeSurfer subject directory,
+    becomes one data object: files[id] is the folder path. Without the flag only files are
+    candidates, never folders. Meta and tags of a folder object come from its name (sub-01).
     """
     root = os.path.abspath(root)
-    found = sorted(os.path.relpath(os.path.join(folder, name), root).replace(os.sep, "/")
-                   for folder, _, names in os.walk(root) for name in names)
+    found, folders = [], []
+    for folder, dirs, names in os.walk(root):
+        for name in names:
+            found.append(os.path.relpath(os.path.join(folder, name), root).replace(os.sep, "/"))
+        for name in dirs:
+            folders.append(os.path.relpath(os.path.join(folder, name), root).replace(os.sep, "/"))
+    found.sort()
+    folders.sort()
     items = []
     for rule in rules:
         primary, others = rule["files"][0], rule["files"][1:]
         pattern = re.compile(primary["regex"])
         if "sub" not in pattern.groupindex:
             raise ValueError("%s: the primary regex must capture the subject as (?P<sub>...)" % rule["datatype"])
-        for rel in found:
+        for rel in (folders if primary.get("folder") else found):
             m = pattern.match(rel)
             if not m:
                 continue
