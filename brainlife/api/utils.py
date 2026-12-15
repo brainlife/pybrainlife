@@ -113,16 +113,23 @@ def hydrate(fn, nfn=None):
 def validate_branch(github_repo, branch):
     try:
         headers = {"User-Agent": "brainlife CLI"}
-        response = requests.get(
-            f"https://api.github.com/repos/{github_repo}/branches", headers=headers
-        )
-        response.raise_for_status()
+        # GitHub returns branches in pages (30 by default, at most 100); follow the
+        # `Link: rel="next"` header until the branch is found or the pages run out.
+        url = f"https://api.github.com/repos/{github_repo}/branches"
+        params = {"per_page": 100}
+        while url:
+            response = requests.get(url, headers=headers, params=params)
+            response.raise_for_status()
 
-        branches = response.json()
-        if not any(branch == valid_branch["name"] for valid_branch in branches):
-            raise ValueError(
-                f"The given github branch ({branch}) does not exist for {github_repo}"
-            )
+            branches = response.json()
+            if any(branch == valid_branch["name"] for valid_branch in branches):
+                return
+            url = response.links.get("next", {}).get("url")
+            params = None  # the next-page URL already carries per_page and page
+
+        raise ValueError(
+            f"The given github branch ({branch}) does not exist for {github_repo}"
+        )
     except Exception as err:
         raise Exception(f"Error checking branch: {err}")
 
