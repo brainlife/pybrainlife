@@ -419,21 +419,36 @@ def _fill(text, groups):
 def walk_derivatives(root, rules):
     """One item per file matching a rule's primary regex, with the rule's other files that exist.
 
-    rules: [{"datatype", "desc", "tags", "datatype_tags", "files": [{"id", "regex"}, {"id", "template"}, ...]}].
+    rules: [{"datatype", "desc", "tags", "datatype_tags", "drop_entities", "files": [{"id", "regex"}, {"id", "template"}, ...]}].
     The primary regex is matched against the path relative to root and must capture "sub" (and may
     capture "ses"); desc and the templates are filled from its named groups. Meta and tags carry the
     primary file's BIDS entities, as walk() does for raw data.
+
+    A primary entry with "folder": true is matched against folder paths instead (relative to root,
+    "/" separators, no trailing slash), so a whole folder, such as a FreeSurfer subject directory,
+    becomes one data object: files[id] is the folder path. Without the flag only files are
+    candidates, never folders. Meta and tags of a folder object come from its name (sub-01).
+
+    A rule's optional "drop_entities" lists BIDS entities (e.g. ["hemi"]) left out of the item's
+    meta and of the tags taken from the primary file's name, for objects that hold more than the
+    primary file says (a left and right hemisphere pair). The rule's own "tags" are kept as written.
     """
     root = os.path.abspath(root)
-    found = sorted(os.path.relpath(os.path.join(folder, name), root).replace(os.sep, "/")
-                   for folder, _, names in os.walk(root) for name in names)
+    found, folders = [], []
+    for folder, dirs, names in os.walk(root):
+        for name in names:
+            found.append(os.path.relpath(os.path.join(folder, name), root).replace(os.sep, "/"))
+        for name in dirs:
+            folders.append(os.path.relpath(os.path.join(folder, name), root).replace(os.sep, "/"))
+    found.sort()
+    folders.sort()
     items = []
     for rule in rules:
         primary, others = rule["files"][0], rule["files"][1:]
         pattern = re.compile(primary["regex"])
         if "sub" not in pattern.groupindex:
             raise ValueError("%s: the primary regex must capture the subject as (?P<sub>...)" % rule["datatype"])
-        for rel in found:
+        for rel in (folders if primary.get("folder") else found):
             m = pattern.match(rel)
             if not m:
                 continue
@@ -444,6 +459,8 @@ def walk_derivatives(root, rules):
                 if _exists(os.path.join(root, path)):
                     files[f["id"]] = path
             f = File(os.path.dirname(rel), os.path.basename(rel))
+            for entity in rule.get("drop_entities", []):
+                f.entities.pop(entity, None)
             meta = f.meta()
             meta["subject"] = groups["sub"]
             if groups.get("ses"):

@@ -90,3 +90,63 @@ def test_to_product_gives_the_entries_brainlife_registers(tmp_path):
 
 def test_an_empty_folder_maps_nothing(tmp_path):
     assert walk_derivatives(str(tmp_path), [MRIQC, PREPROC_T1W]) == []
+
+
+FS_SUBJECT = {
+    "datatype": "freesurfer",
+    "desc": "FreeSurfer {dir}",
+    "files": [{"id": "output", "folder": True,
+               "regex": r"^sourcedata/freesurfer/(?P<dir>sub-(?P<sub>[A-Za-z0-9]+))$"}],
+}
+
+
+def test_primary_regex_can_match_a_folder(tmp_path):
+    root = touch(str(tmp_path), "sourcedata/freesurfer/sub-01/mri/aseg.mgz")
+    (item,) = walk_derivatives(root, [FS_SUBJECT])
+    assert item["files"] == {"output": "sourcedata/freesurfer/sub-01"}
+    assert item["dataset"]["meta"] == {"subject": "01"}
+    assert item["dataset"]["desc"] == "FreeSurfer sub-01"
+
+
+def test_fsaverage_folder_is_not_a_subject(tmp_path):
+    root = touch(str(tmp_path), "sourcedata/freesurfer/sub-01/mri/aseg.mgz",
+                 "sourcedata/freesurfer/fsaverage/surf/lh.white")
+    assert len(walk_derivatives(root, [FS_SUBJECT])) == 1
+
+
+def test_file_rules_do_not_match_folders(tmp_path):
+    root = touch(str(tmp_path), "sub-01/anat/x.nii.gz")
+    rule = {"datatype": "x", "files": [{"id": "a", "regex": r"^(?P<dir>sub-(?P<sub>[^/]+))(/anat)?$"}]}
+    assert walk_derivatives(root, [rule]) == []
+
+
+SURFACE_PAIR = {
+    "datatype": "neuro/surface/mesh",
+    "tags": ["smriprep"],
+    "files": [{"id": "left", "regex": r"^(?P<dir>sub-(?P<sub>[A-Za-z0-9]+)/anat)/(?P<head>sub-[A-Za-z0-9]+)"
+                                     r"_hemi-L_white\.surf\.gii$"},
+              {"id": "right", "template": "{dir}/{head}_hemi-R_white.surf.gii"}],
+}
+PAIR_FILES = ("sub-01/anat/sub-01_hemi-L_white.surf.gii", "sub-01/anat/sub-01_hemi-R_white.surf.gii")
+
+
+def test_drop_entities_removes_them_from_meta_and_tags(tmp_path):
+    root = touch(str(tmp_path), *PAIR_FILES)
+    (item,) = walk_derivatives(root, [dict(SURFACE_PAIR, drop_entities=["hemi"])])
+    assert item["dataset"]["meta"] == {"subject": "01"}
+    assert item["dataset"]["tags"] == ["smriprep"]
+    assert item["files"] == {"left": PAIR_FILES[0], "right": PAIR_FILES[1]}
+
+
+def test_without_drop_entities_the_entities_stay(tmp_path):
+    root = touch(str(tmp_path), *PAIR_FILES)
+    (item,) = walk_derivatives(root, [SURFACE_PAIR])
+    assert item["dataset"]["meta"] == {"subject": "01", "hemi": "L"}
+    assert item["dataset"]["tags"] == ["smriprep", "hemi-L"]
+
+
+def test_drop_entities_leaves_rule_tags_alone(tmp_path):
+    root = touch(str(tmp_path), *PAIR_FILES)
+    rule = dict(SURFACE_PAIR, tags=["hemi-L"], drop_entities=["hemi"])
+    (item,) = walk_derivatives(root, [rule])
+    assert item["dataset"]["tags"] == ["hemi-L"]
