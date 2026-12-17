@@ -5,7 +5,11 @@ import logging
 import json
 import logging
 import argparse
-from tqdm.std import tqdm
+try:
+    from tqdm.std import tqdm
+    _TQDM = True
+except ImportError:
+    _TQDM = False
 
 from .utils import ensure_auth
 from ..api.datatype import datatype_query
@@ -113,9 +117,9 @@ def run_upload(args, unknown):
         project = project[0]
 
     streaming_pipe = lambda stream_fp: (
-      stream_fp
-      if logger.level > logging.INFO else
       tqdm.wrapattr(stream_fp, "read", total=len(stream_fp.getbuffer()))
+      if _TQDM and logger.level <= logging.INFO else
+      stream_fp
     )
 
     datasets = upload_dataset(
@@ -189,7 +193,7 @@ def run_download(args, unknown):
     try:
         with download_dataset(dataset_id) as r:
             total_size = int(r.headers.get('content-length', 0))
-            if not args.json and logger.level <= logging.INFO:
+            if _TQDM and not args.json and logger.level <= logging.INFO:
                  with tqdm.wrapattr(r.raw, "read", total=total_size, desc="Downloading") as raw_stream:
                      with tarfile.open(fileobj=raw_stream, mode="r|*") as tar:
                          tar.extractall(path=directory)
