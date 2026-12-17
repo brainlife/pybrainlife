@@ -59,3 +59,7 @@ def main():
 
     if args.command == "data":
         sys.exit(data_run(args, unknown))
+
+
+if __name__ == "__main__":
+    main()
